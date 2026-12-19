@@ -42,6 +42,7 @@ enum PermissionModule {
   SETTINGS
   STORAGE
   AUDIT
+  PORTFOLIO_TEMPLATES
 }
 
 enum PermissionAction {
@@ -62,6 +63,49 @@ enum FilePurpose {
   TASK_ATTACHMENT
   TEAM_DOCUMENT
   EXPORT
+  PORTFOLIO_MEDIA
+  TEMPLATE_PREVIEW
+}
+
+enum PortfolioCategory {
+  DEVELOPER_PORTFOLIO
+  SOFTWARE_ENGINEER
+  UI_UX_DESIGNER
+  PRODUCT_DESIGNER
+  FREELANCER
+  CREATIVE_PROFESSIONAL
+  STUDENT_FRESHER
+  EXECUTIVE_PROFESSIONAL
+  MINIMAL_PORTFOLIO
+  CREATIVE_PORTFOLIO
+}
+
+enum TemplateStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum PortfolioStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum PortfolioSectionType {
+  HERO
+  ABOUT
+  EXPERIENCE
+  EDUCATION
+  SKILLS
+  PROJECTS
+  CERTIFICATIONS
+  ACHIEVEMENTS
+  AWARDS
+  TESTIMONIALS
+  SERVICES
+  PUBLICATIONS
+  CONTACT
+  RESUME
 }
 
 enum ProfileVisibility {
@@ -196,6 +240,9 @@ model User {
   grantedPermissions  AdminPermissionGrant[]    @relation("AdminGrantor")
   auditLogs           AuditLog[]                @relation("AuditActor")
   moderationActions   ModerationAction[]        @relation("ModerationActor")
+  createdTemplates    PortfolioTemplate[]       @relation("TemplateCreator")
+  favoriteTemplates   UserFavoriteTemplate[]
+  portfolios          Portfolio[]
 
   @@index([role, status])
   @@index([department])
@@ -598,4 +645,251 @@ model AuditLog {
   @@index([actorId, createdAt])
   @@index([action, createdAt])
   @@index([createdAt])
+}
+
+
+model PortfolioTemplate {
+  id                String            @id @default(cuid())
+  name              String
+  slug              String            @unique
+  description       String
+  category          PortfolioCategory
+  styleTag          String            @default("Modern")
+  status            TemplateStatus    @default(DRAFT)
+  isFeatured        Boolean           @default(false)
+  previewImageUrl   String?
+  desktopPreviewUrl String?
+  mobilePreviewUrl  String?
+  createdById       String?
+  currentVersionId  String?           @unique
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  createdBy      User?                      @relation("TemplateCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  currentVersion PortfolioTemplateVersion?  @relation("CurrentTemplateVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+  versions       PortfolioTemplateVersion[] @relation("TemplateVersions")
+  portfolios     Portfolio[]
+  favorites      UserFavoriteTemplate[]
+
+  @@index([status, category])
+  @@index([status, isFeatured])
+}
+
+model PortfolioTemplateVersion {
+  id                       String                 @id @default(cuid())
+  templateId               String
+  version                  Int
+  layoutKey                String
+  themeConfigJson          Json
+  layoutConfigJson         Json
+  supportedSections        PortfolioSectionType[]
+  responsiveConfigJson     Json
+  customizationOptionsJson Json
+  changelog                String?
+  createdAt                DateTime               @default(now())
+
+  template           PortfolioTemplate  @relation("TemplateVersions", fields: [templateId], references: [id], onDelete: Cascade)
+  activeForTemplate  PortfolioTemplate? @relation("CurrentTemplateVersion")
+  portfolios         Portfolio[]
+
+  @@unique([templateId, version])
+  @@index([templateId])
+}
+
+model UserFavoriteTemplate {
+  id         String   @id @default(cuid())
+  userId     String
+  templateId String
+  createdAt  DateTime @default(now())
+
+  user     User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template PortfolioTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, templateId])
+  @@index([userId])
+}
+
+model Portfolio {
+  id                 String          @id @default(cuid())
+  userId             String
+  templateId         String
+  templateVersionId  String
+  title              String
+  slug               String          @unique
+  status             PortfolioStatus @default(DRAFT)
+  isPrivate          Boolean         @default(false)
+  fullName           String
+  professionalTitle  String          @default("")
+  shortIntro         String?
+  aboutMe            String?
+  profilePhotoUrl    String?
+  coverImageUrl      String?
+  location           String?
+  email              String?
+  phone              String?
+  showEmail          Boolean         @default(true)
+  showPhone          Boolean         @default(false)
+  socialLinksJson    Json            @default("{}")
+  resumeDocumentUrl  String?
+  extraSectionsJson  Json            @default("{\"achievements\":[],\"awards\":[],\"testimonials\":[],\"services\":[]}")
+  seoTitle           String?
+  seoDescription     String?
+  ogImageUrl         String?
+  customDomain       String?         @unique
+  publishedAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  user            User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template        PortfolioTemplate        @relation(fields: [templateId], references: [id], onDelete: Restrict)
+  templateVersion PortfolioTemplateVersion @relation(fields: [templateVersionId], references: [id], onDelete: Restrict)
+  theme           PortfolioTheme?
+  sections        PortfolioSection[]
+  projects        PortfolioProject[]
+  experiences     PortfolioExperience[]
+  educations      PortfolioEducation[]
+  skills          PortfolioSkill[]
+  certifications  PortfolioCertification[]
+  publications    PortfolioPublication[]
+
+  @@index([userId, updatedAt])
+  @@index([status, isPrivate])
+}
+
+model PortfolioTheme {
+  id              String   @id @default(cuid())
+  portfolioId     String   @unique
+  mode            String   @default("light")
+  primaryColor    String   @default("#111827")
+  accentColor     String   @default("#4f46e5")
+  backgroundColor String   @default("#ffffff")
+  surfaceColor    String   @default("#f8fafc")
+  textColor       String   @default("#0f172a")
+  headingFont     String   @default("sans")
+  bodyFont        String   @default("sans")
+  headingSize     String   @default("lg")
+  contentWidth    String   @default("medium")
+  sectionSpacing  String   @default("normal")
+  borderRadius    String   @default("md")
+  cardStyle       String   @default("bordered")
+  imageAspect     String   @default("video")
+  navStyle        String   @default("minimal")
+  animations      String   @default("subtle")
+  updatedAt       DateTime @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+}
+
+model PortfolioSection {
+  id          String               @id @default(cuid())
+  portfolioId String
+  type        PortfolioSectionType
+  title       String
+  subtitle    String?
+  variant     String               @default("default")
+  sortOrder   Int                  @default(0)
+  isVisible   Boolean              @default(true)
+  configJson  Json                 @default("{}")
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, sortOrder])
+}
+
+model PortfolioProject {
+  id            String   @id @default(cuid())
+  portfolioId   String
+  title         String
+  description   String
+  coverImageUrl String?
+  galleryImages Json     @default("[]")
+  technologies  Json     @default("[]")
+  liveUrl       String?
+  githubUrl     String?
+  role          String?
+  isFeatured    Boolean  @default(false)
+  sortOrder     Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, sortOrder])
+}
+
+model PortfolioExperience {
+  id             String  @id @default(cuid())
+  portfolioId    String
+  company        String
+  designation    String
+  employmentType String?
+  startDate      String
+  endDate        String?
+  isCurrent      Boolean @default(false)
+  description    String?
+  sortOrder      Int     @default(0)
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, sortOrder])
+}
+
+model PortfolioEducation {
+  id           String  @id @default(cuid())
+  portfolioId  String
+  institution  String
+  degree       String
+  fieldOfStudy String?
+  duration     String
+  description  String?
+  sortOrder    Int     @default(0)
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, sortOrder])
+}
+
+model PortfolioSkill {
+  id           String  @id @default(cuid())
+  portfolioId  String
+  name         String
+  category     String  @default("Core")
+  proficiency  Int?
+  displayStyle String  @default("pill")
+  sortOrder    Int     @default(0)
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, sortOrder])
+}
+
+model PortfolioCertification {
+  id            String  @id @default(cuid())
+  portfolioId   String
+  name          String
+  issuer        String
+  issuedDate    String?
+  credentialUrl String?
+  sortOrder     Int     @default(0)
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, sortOrder])
+}
+
+model PortfolioPublication {
+  id            String  @id @default(cuid())
+  portfolioId   String
+  title         String
+  publisher     String
+  publishedDate String?
+  url           String?
+  summary       String?
+  sortOrder     Int     @default(0)
+
+  portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
+
+  @@index([portfolioId, sortOrder])
 }

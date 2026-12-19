@@ -23,6 +23,7 @@ export enum PermissionModule {
   SETTINGS = 'SETTINGS',
   STORAGE = 'STORAGE',
   AUDIT = 'AUDIT',
+  PORTFOLIO_TEMPLATES = 'PORTFOLIO_TEMPLATES',
 }
 
 export enum PermissionAction {
@@ -65,6 +66,8 @@ export enum AdminPermission {
   SETTINGS_MANAGE = 'settings:manage',
   AUDIT_READ = 'audit:read',
   ADMINS_MANAGE = 'admins:manage',
+  PORTFOLIO_TEMPLATES_READ = 'portfolio_templates:read',
+  PORTFOLIO_TEMPLATES_MANAGE = 'portfolio_templates:manage',
 }
 
 export const ALL_ADMIN_PERMISSIONS: readonly AdminPermission[] = Object.values(

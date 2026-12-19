@@ -7,6 +7,7 @@ import {
   Role,
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
+import { seedPortfolioTemplates } from './portfolio-templates.seed';
 
 const prisma = new PrismaClient();
 
@@ -56,6 +57,9 @@ async function seedRoles() {
         { module: PermissionModule.ANALYTICS, action: PermissionAction.READ, scope: PermissionScope.ALL },
         { module: PermissionModule.SETTINGS, action: PermissionAction.READ, scope: PermissionScope.ALL },
         { module: PermissionModule.AUDIT, action: PermissionAction.READ, scope: PermissionScope.ALL },
+        { module: PermissionModule.PORTFOLIO_TEMPLATES, action: PermissionAction.CREATE, scope: PermissionScope.ALL },
+        { module: PermissionModule.PORTFOLIO_TEMPLATES, action: PermissionAction.READ, scope: PermissionScope.ALL },
+        { module: PermissionModule.PORTFOLIO_TEMPLATES, action: PermissionAction.UPDATE, scope: PermissionScope.ALL },
       ],
     },
     {
@@ -140,6 +144,7 @@ async function seedRoles() {
 
 async function main() {
   await seedRoles();
+  await seedPortfolioTemplates(prisma);
 
   const templates = [
     {

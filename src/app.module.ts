@@ -10,6 +10,7 @@ import { HealthController } from './health.controller';
 import { AdminAnalyticsModule } from './modules/admin-analytics/admin-analytics.module';
 import { AdminDashboardModule } from './modules/admin-dashboard/admin-dashboard.module';
 import { AdminManagementModule } from './modules/admin-management/admin-management.module';
+import { AdminPortfolioTemplatesModule } from './modules/admin-portfolio-templates/admin-portfolio-templates.module';
 import { AdminResumesModule } from './modules/admin-resumes/admin-resumes.module';
 import { AdminRolesModule } from './modules/admin-roles/admin-roles.module';
 import { AdminSettingsModule } from './modules/admin-settings/admin-settings.module';
@@ -20,6 +21,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { FilesModule } from './modules/files/files.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { PortfoliosModule } from './modules/portfolios/portfolios.module';
 import { ProfilesModule } from './modules/profiles/profiles.module';
 import { ResumesModule } from './modules/resumes/resumes.module';
 import { SocialModule } from './modules/social/social.module';
@@ -40,10 +42,12 @@ import { PrismaModule } from './prisma/prisma.module';
     SocialModule,
     MessagingModule,
     NotificationsModule,
+    PortfoliosModule,
     // Admin Application modules
     AdminDashboardModule,
     AdminUsersModule,
     AdminRolesModule,
+    AdminPortfolioTemplatesModule,
     AdminResumesModule,
     AdminSocialModule,
     AdminAnalyticsModule,
