@@ -94,16 +94,20 @@ export class JwtAuthGuard implements CanActivate {
 
     const effectiveRoleDef = user.customRole ?? systemRoleDef;
     const modulePermissions: ModulePermissionGrant[] =
-      effectiveRoleDef?.permissions.map((p) => ({
-        module: p.module as unknown as PermissionModule,
-        action: p.action as unknown as PermissionAction,
-        scope: p.scope as unknown as PermissionScope,
-      })) ?? [];
+      effectiveRoleDef?.permissions.map(
+        (p: { module: string; action: string; scope: string }) => ({
+          module: p.module as unknown as PermissionModule,
+          action: p.action as unknown as PermissionAction,
+          scope: p.scope as unknown as PermissionScope,
+        }),
+      ) ?? [];
 
     const permissions: AdminPermission[] =
       role === Role.SUPER_ADMIN
         ? [...ALL_ADMIN_PERMISSIONS]
-        : user.adminPermissions.map((g) => g.permission as AdminPermission);
+        : user.adminPermissions.map(
+            (g: { permission: string }) => g.permission as AdminPermission,
+          );
 
     const avatarUrl = user.avatarFile
       ? await this.storage.getSignedDownloadUrl(user.avatarFile.objectKey, 'public')
