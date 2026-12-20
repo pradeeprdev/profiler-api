@@ -204,13 +204,15 @@ async function main() {
     });
   }
 
-  // Optional bootstrap SUPER_ADMIN via environment variables
+  // Optional bootstrap SUPER_ADMIN via environment variables (falls back to default demo admin)
   const superAdminEmail =
     process.env.SEED_SUPER_ADMIN_EMAIL ||
-    (process.env.NODE_ENV !== 'production' ? 'admin@profiler.local' : undefined);
+    (process.env.SEED_SKIP_DEMO_USERS !== 'true'
+      ? 'admin@profiler.local'
+      : undefined);
   const superAdminPassword =
     process.env.SEED_SUPER_ADMIN_PASSWORD ||
-    (process.env.NODE_ENV !== 'production' ? 'Admin@12345!' : undefined);
+    (process.env.SEED_SKIP_DEMO_USERS !== 'true' ? 'Admin@12345!' : undefined);
   if (superAdminEmail && superAdminPassword) {
     const passwordHash = await bcrypt.hash(superAdminPassword, 12);
     await prisma.user.upsert({
@@ -228,8 +230,8 @@ async function main() {
     });
   }
 
-  // Development sample member account for local login convenience
-  if (process.env.NODE_ENV !== 'production') {
+  // Default sample member account for quick login convenience
+  if (process.env.SEED_SKIP_DEMO_USERS !== 'true') {
     const memberHash = await bcrypt.hash('Member@12345!', 12);
     const member = await prisma.user.upsert({
       where: { email: 'member@profiler.local' },

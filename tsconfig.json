@@ -12,12 +12,6 @@
     "esModuleInterop": true,
     "sourceMap": true,
     "outDir": "./dist",
-    "baseUrl": "./",
-    "paths": {
-      "@shared/types": ["src/shared/types/index.ts"],
-      "@shared/validation": ["src/shared/validation/index.ts"]
-    },
-    "incremental": true,
     "skipLibCheck": true,
     "strict": true,
     "strictPropertyInitialization": false,
