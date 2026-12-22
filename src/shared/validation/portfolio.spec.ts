@@ -60,4 +60,42 @@ describe('Portfolio Validation & XSS Guardrails', () => {
     });
     expect(bad.success).toBe(false);
   });
+
+  it('accepts chartered-accountant layout key on template creation', () => {
+    const valid = createPortfolioTemplateSchema.safeParse({
+      name: 'Chartered Accountant',
+      slug: 'chartered-accountant',
+      description:
+        'Executive practice portfolio tailored for Chartered Accountants.',
+      category: 'EXECUTIVE_PROFESSIONAL',
+      layoutKey: 'chartered-accountant',
+      themeConfig: {
+        mode: 'light',
+        primaryColor: '#0f2942',
+        accentColor: '#9a6b2f',
+        backgroundColor: '#f8f7f4',
+        surfaceColor: '#ffffff',
+        textColor: '#111827',
+        headingFont: 'serif',
+        bodyFont: 'sans',
+        headingSize: 'lg',
+        contentWidth: 'medium',
+        sectionSpacing: 'normal',
+        borderRadius: 'sm',
+        cardStyle: 'bordered',
+        imageAspect: 'portrait',
+        navStyle: 'top-bar',
+        animations: 'subtle',
+      },
+      sections: [
+        {
+          type: 'HERO',
+          label: 'Practice Masthead',
+          enabledByDefault: true,
+          variant: 'executive-masthead',
+        },
+      ],
+    });
+    expect(valid.success).toBe(true);
+  });
 });

@@ -105,3 +105,85 @@ export const achievementSchema = z
     achievedDate: z.string().trim().max(32).optional(),
   })
   .strict();
+
+export const ALLOWED_RESUME_IMPORT_MIME_TYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'text/markdown',
+  'application/x-tex',
+  'text/x-tex',
+] as const;
+
+export const MAX_RESUME_IMPORT_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export const profileImportExtractSchema = z
+  .object({
+    sourceType: z.enum(['file', 'text', 'url']),
+    text: z.string().max(60000).optional(),
+    url: z.string().trim().max(500).optional(),
+    filename: z.string().trim().max(200).optional(),
+    contentType: z.string().trim().max(160).optional(),
+    dataBase64: z.string().max(8 * 1024 * 1024).optional(),
+  })
+  .strict();
+
+export const importedExperienceItemSchema = z.object({
+  organization: z.string().trim().min(1).max(140),
+  title: z.string().trim().min(1).max(140),
+  location: z.string().trim().max(120).nullable().optional(),
+  startDate: z.string().trim().min(1).max(40),
+  endDate: z.string().trim().max(40).nullable().optional(),
+  isCurrent: z.boolean().optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+});
+
+export const importedEducationItemSchema = z.object({
+  institution: z.string().trim().min(1).max(160),
+  degree: z.string().trim().min(1).max(160),
+  fieldOfStudy: z.string().trim().max(160).nullable().optional(),
+  startYear: z.number().int().min(1950).max(2100),
+  endYear: z.number().int().min(1950).max(2100).nullable().optional(),
+  description: z.string().trim().max(1500).nullable().optional(),
+});
+
+export const importedProjectItemSchema = z.object({
+  title: z.string().trim().min(1).max(140),
+  description: z.string().trim().max(2500).default(''),
+  role: z.string().trim().max(120).nullable().optional(),
+  technologies: z.array(z.string().trim().max(50)).max(20).default([]),
+  liveUrl: z.string().trim().max(500).nullable().optional(),
+  githubUrl: z.string().trim().max(500).nullable().optional(),
+});
+
+export const importedCertificationItemSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  issuer: z.string().trim().max(160).default('Verified Credential'),
+  issuedDate: z.string().trim().max(40).nullable().optional(),
+  credentialUrl: z.string().trim().max(500).nullable().optional(),
+});
+
+export const profileImportApplySchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(100).optional(),
+    headline: z.string().trim().max(180).nullable().optional(),
+    bio: z.string().trim().max(4000).nullable().optional(),
+    location: z.string().trim().max(120).nullable().optional(),
+    email: z.string().trim().max(160).nullable().optional(),
+    phone: z.string().trim().max(40).nullable().optional(),
+    website: z.string().trim().max(300).nullable().optional(),
+    socialLinks: z
+      .object({
+        github: z.string().trim().max(300).optional(),
+        linkedin: z.string().trim().max(300).optional(),
+        twitter: z.string().trim().max(300).optional(),
+        website: z.string().trim().max(300).optional(),
+      })
+      .optional(),
+    skills: z.array(z.string().trim().min(1).max(60)).max(50).default([]),
+    experiences: z.array(importedExperienceItemSchema).max(20).default([]),
+    educations: z.array(importedEducationItemSchema).max(15).default([]),
+    projects: z.array(importedProjectItemSchema).max(20).default([]),
+    certifications: z.array(importedCertificationItemSchema).max(20).default([]),
+  })
+  .strict();

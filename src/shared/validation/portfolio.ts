@@ -65,6 +65,7 @@ export const layoutKeySchema = z.enum([
   'bento-portfolio',
   'personal-brand',
   'academic-fresher',
+  'chartered-accountant',
 ]);
 
 export const customizationOptionsSchema = z

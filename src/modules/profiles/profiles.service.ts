@@ -173,4 +173,146 @@ export class ProfilesService {
       },
     });
   }
+
+  async applyImportedDraft(
+    userId: string,
+    draft: {
+      fullName?: string;
+      headline?: string | null;
+      bio?: string | null;
+      location?: string | null;
+      phone?: string | null;
+      website?: string | null;
+      skills?: string[];
+      experiences?: Array<{
+        organization: string;
+        title: string;
+        location?: string | null;
+        startDate: string;
+        endDate?: string | null;
+        isCurrent?: boolean;
+        description?: string | null;
+      }>;
+      educations?: Array<{
+        institution: string;
+        degree: string;
+        fieldOfStudy?: string | null;
+        startYear: number;
+        endYear?: number | null;
+        description?: string | null;
+      }>;
+      certifications?: Array<{
+        name: string;
+        issuer: string;
+        issuedDate?: string | null;
+        credentialUrl?: string | null;
+      }>;
+    },
+  ) {
+    const profile = await this.getMyProfile(userId);
+
+    await this.prisma.$transaction(async (tx) => {
+      if (draft.fullName || draft.headline || draft.phone) {
+        await tx.user.update({
+          where: { id: userId },
+          data: {
+            ...(draft.fullName ? { fullName: draft.fullName } : {}),
+            ...(draft.headline ? { designation: draft.headline.slice(0, 100) } : {}),
+            ...(draft.phone ? { phone: draft.phone.slice(0, 32) } : {}),
+          },
+        });
+      }
+
+      await tx.profile.update({
+        where: { id: profile.id },
+        data: {
+          ...(draft.fullName ? { displayName: draft.fullName.slice(0, 80) } : {}),
+          ...(draft.headline !== undefined ? { headline: draft.headline } : {}),
+          ...(draft.bio !== undefined ? { bio: draft.bio } : {}),
+          ...(draft.location !== undefined ? { location: draft.location } : {}),
+          ...(draft.phone !== undefined ? { phone: draft.phone } : {}),
+          ...(draft.website !== undefined ? { website: draft.website } : {}),
+        },
+      });
+
+      const existingSkillNames = new Set(
+        profile.skills.map((s) => s.name.toLowerCase()),
+      );
+      for (const skillName of draft.skills || []) {
+        if (!existingSkillNames.has(skillName.toLowerCase())) {
+          existingSkillNames.add(skillName.toLowerCase());
+          await tx.skill.create({
+            data: { profileId: profile.id, name: skillName },
+          });
+        }
+      }
+
+      const existingExpKeys = new Set(
+        profile.experiences.map(
+          (e) => `${e.organization.toLowerCase()}::${e.title.toLowerCase()}`,
+        ),
+      );
+      for (const exp of draft.experiences || []) {
+        const key = `${exp.organization.toLowerCase()}::${exp.title.toLowerCase()}`;
+        if (!existingExpKeys.has(key)) {
+          existingExpKeys.add(key);
+          await tx.experience.create({
+            data: {
+              profileId: profile.id,
+              organization: exp.organization,
+              title: exp.title,
+              location: exp.location ?? null,
+              startDate: exp.startDate,
+              endDate: exp.endDate ?? null,
+              isCurrent: Boolean(exp.isCurrent),
+              description: exp.description ?? null,
+            },
+          });
+        }
+      }
+
+      const existingEduKeys = new Set(
+        profile.educations.map(
+          (ed) => `${ed.institution.toLowerCase()}::${ed.degree.toLowerCase()}`,
+        ),
+      );
+      for (const edu of draft.educations || []) {
+        const key = `${edu.institution.toLowerCase()}::${edu.degree.toLowerCase()}`;
+        if (!existingEduKeys.has(key)) {
+          existingEduKeys.add(key);
+          await tx.education.create({
+            data: {
+              profileId: profile.id,
+              institution: edu.institution,
+              degree: edu.degree,
+              fieldOfStudy: edu.fieldOfStudy ?? null,
+              startYear: edu.startYear,
+              endYear: edu.endYear ?? null,
+              description: edu.description ?? null,
+            },
+          });
+        }
+      }
+
+      const existingCertNames = new Set(
+        profile.certifications.map((c) => c.name.toLowerCase()),
+      );
+      for (const cert of draft.certifications || []) {
+        if (!existingCertNames.has(cert.name.toLowerCase())) {
+          existingCertNames.add(cert.name.toLowerCase());
+          await tx.certification.create({
+            data: {
+              profileId: profile.id,
+              name: cert.name,
+              issuer: cert.issuer || 'Verified Credential',
+              issuedDate: cert.issuedDate ?? null,
+              credentialUrl: cert.credentialUrl ?? null,
+            },
+          });
+        }
+      }
+    });
+
+    return this.getMyProfile(userId);
+  }
 }

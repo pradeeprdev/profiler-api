@@ -414,6 +414,182 @@ export class PortfoliosService {
     return { deleted: true };
   }
 
+  async applyImportedDraftToPortfolio(
+    portfolioId: string,
+    userId: string,
+    draft: {
+      fullName?: string;
+      headline?: string | null;
+      bio?: string | null;
+      location?: string | null;
+      email?: string | null;
+      phone?: string | null;
+      socialLinks?: Record<string, string>;
+      skills?: string[];
+      experiences?: Array<{
+        organization: string;
+        title: string;
+        startDate: string;
+        endDate?: string | null;
+        isCurrent?: boolean;
+        description?: string | null;
+      }>;
+      educations?: Array<{
+        institution: string;
+        degree: string;
+        fieldOfStudy?: string | null;
+        startYear: number;
+        endYear?: number | null;
+        description?: string | null;
+      }>;
+      projects?: Array<{
+        title: string;
+        description: string;
+        role?: string | null;
+        technologies?: string[];
+        liveUrl?: string | null;
+        githubUrl?: string | null;
+      }>;
+      certifications?: Array<{
+        name: string;
+        issuer: string;
+        issuedDate?: string | null;
+        credentialUrl?: string | null;
+      }>;
+    },
+  ) {
+    await this.assertOwner(portfolioId, userId);
+    const existing = await this.getPortfolioForOwner(portfolioId, userId);
+
+    await this.prisma.$transaction(async (tx) => {
+      const mergedSocial = {
+        ...((existing.socialLinksJson as Record<string, string>) || {}),
+        ...(draft.socialLinks || {}),
+      };
+
+      await tx.portfolio.update({
+        where: { id: portfolioId },
+        data: {
+          ...(draft.fullName ? { fullName: draft.fullName } : {}),
+          ...(draft.headline ? { professionalTitle: draft.headline } : {}),
+          ...(draft.bio ? { shortIntro: draft.bio.slice(0, 260), aboutMe: draft.bio } : {}),
+          ...(draft.location ? { location: draft.location } : {}),
+          ...(draft.email ? { email: draft.email } : {}),
+          ...(draft.phone ? { phone: draft.phone } : {}),
+          socialLinksJson: mergedSocial as Prisma.InputJsonValue,
+        },
+      });
+
+      const existingSkills = new Set(
+        existing.skills.map((s) => s.name.toLowerCase()),
+      );
+      let skillOrder = existing.skills.length;
+      for (const name of draft.skills || []) {
+        if (!existingSkills.has(name.toLowerCase())) {
+          existingSkills.add(name.toLowerCase());
+          await tx.portfolioSkill.create({
+            data: { portfolioId, name, sortOrder: skillOrder++ },
+          });
+        }
+      }
+
+      const existingExps = new Set(
+        existing.experiences.map(
+          (e) => `${e.company.toLowerCase()}::${e.designation.toLowerCase()}`,
+        ),
+      );
+      let expOrder = existing.experiences.length;
+      for (const exp of draft.experiences || []) {
+        const key = `${exp.organization.toLowerCase()}::${exp.title.toLowerCase()}`;
+        if (!existingExps.has(key)) {
+          existingExps.add(key);
+          await tx.portfolioExperience.create({
+            data: {
+              portfolioId,
+              company: exp.organization,
+              designation: exp.title,
+              startDate: exp.startDate,
+              endDate: exp.endDate ?? null,
+              isCurrent: Boolean(exp.isCurrent),
+              description: exp.description ?? null,
+              sortOrder: expOrder++,
+            },
+          });
+        }
+      }
+
+      const existingEdus = new Set(
+        existing.educations.map(
+          (ed) => `${ed.institution.toLowerCase()}::${ed.degree.toLowerCase()}`,
+        ),
+      );
+      let eduOrder = existing.educations.length;
+      for (const ed of draft.educations || []) {
+        const key = `${ed.institution.toLowerCase()}::${ed.degree.toLowerCase()}`;
+        if (!existingEdus.has(key)) {
+          existingEdus.add(key);
+          await tx.portfolioEducation.create({
+            data: {
+              portfolioId,
+              institution: ed.institution,
+              degree: ed.degree,
+              fieldOfStudy: ed.fieldOfStudy ?? null,
+              duration: ed.endYear
+                ? `${ed.startYear} – ${ed.endYear}`
+                : String(ed.startYear),
+              description: ed.description ?? null,
+              sortOrder: eduOrder++,
+            },
+          });
+        }
+      }
+
+      const existingProjects = new Set(
+        existing.projects.map((p) => p.title.toLowerCase()),
+      );
+      let projOrder = existing.projects.length;
+      for (const proj of draft.projects || []) {
+        if (!existingProjects.has(proj.title.toLowerCase())) {
+          existingProjects.add(proj.title.toLowerCase());
+          await tx.portfolioProject.create({
+            data: {
+              portfolioId,
+              title: proj.title,
+              description: proj.description || proj.title,
+              role: proj.role ?? null,
+              technologies: proj.technologies || [],
+              liveUrl: proj.liveUrl ?? null,
+              githubUrl: proj.githubUrl ?? null,
+              sortOrder: projOrder++,
+            },
+          });
+        }
+      }
+
+      const existingCerts = new Set(
+        existing.certifications.map((c) => c.name.toLowerCase()),
+      );
+      let certOrder = existing.certifications.length;
+      for (const cert of draft.certifications || []) {
+        if (!existingCerts.has(cert.name.toLowerCase())) {
+          existingCerts.add(cert.name.toLowerCase());
+          await tx.portfolioCertification.create({
+            data: {
+              portfolioId,
+              name: cert.name,
+              issuer: cert.issuer || 'Verified Credential',
+              issuedDate: cert.issuedDate ?? null,
+              credentialUrl: cert.credentialUrl ?? null,
+              sortOrder: certOrder++,
+            },
+          });
+        }
+      }
+    });
+
+    return this.getPortfolioForOwner(portfolioId, userId);
+  }
+
   private async assertOwner(portfolioId: string, userId: string) {
     const p = await this.prisma.portfolio.findUnique({
       where: { id: portfolioId },

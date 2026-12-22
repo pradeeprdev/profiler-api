@@ -15,6 +15,7 @@ import { AuthenticatedUser } from '../../shared/types';
 import {
   createPortfolioSchema,
   partialTemplateThemeSchema,
+  profileImportApplySchema,
   updatePortfolioSchema,
   updatePortfolioSectionsSchema,
   upsertPortfolioCertificationSchema,
@@ -330,6 +331,19 @@ export class PortfoliosController {
       id,
       itemId,
       user.id,
+    );
+  }
+
+  @Post(':id/import')
+  importIntoPortfolio(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(profileImportApplySchema)) body: any,
+  ) {
+    return this.portfoliosService.applyImportedDraftToPortfolio(
+      id,
+      user.id,
+      body,
     );
   }
 }

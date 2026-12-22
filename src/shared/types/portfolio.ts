@@ -43,7 +43,8 @@ export type PortfolioLayoutKey =
   | 'dark-premium'
   | 'bento-portfolio'
   | 'personal-brand'
-  | 'academic-fresher';
+  | 'academic-fresher'
+  | 'chartered-accountant';
 
 export enum PortfolioSectionType {
   HERO = 'HERO',

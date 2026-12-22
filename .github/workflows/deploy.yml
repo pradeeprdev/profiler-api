@@ -1,0 +1,95 @@
+name: Deploy Profiler API
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-profiler-api
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --include=dev
+
+      - name: Run typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Verify production build
+        run: npm run build
+
+  deploy:
+    name: Deploy to Oracle Cloud VM
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure SSH key
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
+
+      - name: Pull, build, migrate & restart PM2
+        env:
+          SERVER_HOST: ${{ secrets.SERVER_HOST }}
+          SERVER_USER: ${{ secrets.SERVER_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$SERVER_USER@$SERVER_HOST" 'bash -s' << 'ENDSSH'
+            set -euo pipefail
+
+            # Load nvm / npm-global PATH for non-interactive SSH
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            export PATH="$HOME/.npm-global/bin:/usr/local/bin:$PATH"
+
+            cd "$HOME/profiler-api"
+            git fetch origin master
+            git reset --hard origin/master
+
+            # Stop API briefly during build to keep RAM usage low on 1 GB VM
+            pm2 stop profiler-api || true
+
+            export NODE_OPTIONS="--max-old-space-size=512"
+            npm ci --include=dev
+            npm run build
+            npx prisma migrate deploy
+
+            pm2 restart profiler-api || pm2 start dist/main.js --name profiler-api
+            pm2 save
+
+            # Verify API health
+            for i in 1 2 3 4 5; do
+              if curl -fsS http://127.0.0.1:4000/api/v1/health; then
+                echo ""
+                exit 0
+              fi
+              sleep 2
+            done
+
+            echo "Health check failed after restart"
+            pm2 logs profiler-api --lines 40 --nostream
+            exit 1
+          ENDSSH

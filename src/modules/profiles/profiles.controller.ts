@@ -5,6 +5,8 @@ import {
   certificationSchema,
   educationSchema,
   experienceSchema,
+  profileImportApplySchema,
+  profileImportExtractSchema,
   skillSchema,
   updatePrivacySchema,
   updateProfileSchema,
@@ -14,11 +16,15 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { ProfileImportService } from './profile-import.service';
 import { ProfilesService } from './profiles.service';
 
 @Controller('profiles')
 export class ProfilesController {
-  constructor(private readonly profilesService: ProfilesService) {}
+  constructor(
+    private readonly profilesService: ProfilesService,
+    private readonly profileImportService: ProfileImportService,
+  ) {}
 
   @Public()
   @Get('u/:username')
@@ -101,5 +107,32 @@ export class ProfilesController {
     @Body(new ZodValidationPipe(achievementSchema)) body: Record<string, unknown>,
   ) {
     return this.profilesService.addAchievement(user.id, body);
+  }
+
+  @RequiredAppScope(AppScope.WEB)
+  @Roles(Role.MEMBER, Role.TEAM_LEAD, Role.MANAGER)
+  @Post('me/import/extract')
+  extractImport(
+    @Body(new ZodValidationPipe(profileImportExtractSchema))
+    body: {
+      sourceType: 'file' | 'text' | 'url';
+      text?: string;
+      url?: string;
+      filename?: string;
+      contentType?: string;
+      dataBase64?: string;
+    },
+  ) {
+    return this.profileImportService.extractFromInput(body);
+  }
+
+  @RequiredAppScope(AppScope.WEB)
+  @Roles(Role.MEMBER, Role.TEAM_LEAD, Role.MANAGER)
+  @Post('me/import/apply')
+  applyImport(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(new ZodValidationPipe(profileImportApplySchema)) body: any,
+  ) {
+    return this.profilesService.applyImportedDraft(user.id, body);
   }
 }

@@ -168,6 +168,22 @@ async function main() {
       category: 'creative',
       sortOrder: 3,
     },
+    {
+      slug: 'chartered-accountant',
+      name: 'Chartered Accountant',
+      description:
+        'ATS-ready executive CV layout for Chartered Accountants featuring ICAI credentials, statutory audit mandates, articleship & partner track, and regulatory competencies.',
+      category: 'finance',
+      sortOrder: 4,
+    },
+    {
+      slug: 'deedy-resume',
+      name: 'Deedy Two-Column (LaTeX)',
+      description:
+        'High-density 1/3 + 2/3 LaTeX-grade resume with split-weight header, grouped tech stack, coding profiles, bold metric highlights, and .tex export.',
+      category: 'engineering',
+      sortOrder: 5,
+    },
   ];
 
   for (const tpl of templates) {
