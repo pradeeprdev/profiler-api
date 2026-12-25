@@ -16,6 +16,7 @@ import {
   PermissionModule as PrismaPermissionModule,
   PermissionScope as PrismaPermissionScope,
 } from '@prisma/client';
+import { CacheService } from '../../common/cache/cache.service';
 import { RequiredAppScope } from '../../common/decorators/app-scope.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireModulePermissions } from '../../common/decorators/module-permissions.decorator';
@@ -42,6 +43,7 @@ export class AdminRolesController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
+    private readonly cache: CacheService,
   ) {}
 
   @Get()
@@ -213,6 +215,8 @@ export class AdminRolesController {
         include: { permissions: true },
       });
     });
+
+    await this.cache.invalidateRole(role.key);
 
     await this.auditService.record({
       actorId: actor.id,

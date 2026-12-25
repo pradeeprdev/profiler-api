@@ -17,6 +17,7 @@ import {
   VerificationStatus as PrismaVerificationStatus,
 } from '@prisma/client';
 import * as crypto from 'node:crypto';
+import { CacheService } from '../../common/cache/cache.service';
 import { RequiredAppScope } from '../../common/decorators/app-scope.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { RequireModulePermissions } from '../../common/decorators/module-permissions.decorator';
@@ -53,6 +54,7 @@ export class AdminUsersController {
     private readonly prisma: PrismaService,
     private readonly auditService: AuditService,
     private readonly storage: StorageService,
+    private readonly cache: CacheService,
   ) {}
 
   @Get()
@@ -422,6 +424,8 @@ export class AdminUsersController {
       },
     });
 
+    await this.cache.invalidateUserAuth(id);
+
     await this.auditService.record({
       actorId: actor.id,
       actorRole: actor.role,
@@ -486,6 +490,8 @@ export class AdminUsersController {
       },
       select: { id: true, verificationStatus: true },
     });
+
+    await this.cache.invalidateUserAuth(id);
 
     await this.auditService.record({
       actorId: actor.id,

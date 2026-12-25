@@ -20,6 +20,7 @@ import { RequiredAppScope } from '../../common/decorators/app-scope.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import { CacheService } from '../../common/cache/cache.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -30,6 +31,7 @@ export class ResumesController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly cache: CacheService,
   ) {}
 
   @Get('templates')
@@ -50,7 +52,7 @@ export class ResumesController {
   }
 
   @Post()
-  createResume(
+  async createResume(
     @CurrentUser() user: AuthenticatedUser,
     @Body(new ZodValidationPipe(createResumeSchema))
     body: {
@@ -60,7 +62,7 @@ export class ResumesController {
       customization: Record<string, unknown>;
     },
   ) {
-    return this.prisma.resume.create({
+    const created = await this.prisma.resume.create({
       data: {
         userId: user.id,
         templateId: body.templateId,
@@ -69,6 +71,8 @@ export class ResumesController {
         customizationJson: body.customization as Prisma.InputJsonValue,
       },
     });
+    await this.cache.del(`dash:summary:${user.id}`);
+    return created;
   }
 
   @Patch(':id')
@@ -113,6 +117,7 @@ export class ResumesController {
       throw new ForbiddenException('Cannot delete another user resume');
     }
     await this.prisma.resume.delete({ where: { id } });
+    await this.cache.del(`dash:summary:${user.id}`);
     return { deleted: true };
   }
 

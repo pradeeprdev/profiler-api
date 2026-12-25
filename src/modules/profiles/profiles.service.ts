@@ -4,31 +4,49 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ProfileVisibility } from '@prisma/client';
+import { CacheService } from '../../common/cache/cache.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
 export class ProfilesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: CacheService,
+  ) {}
 
   async getMyProfile(userId: string) {
-    const profile = await this.prisma.profile.findUnique({
-      where: { userId },
-      include: {
-        experiences: true,
-        educations: true,
-        skills: true,
-        certifications: true,
-        achievements: true,
+    const { value } = await this.cache.getOrSet(
+      `profile:me:${userId}`,
+      120,
+      async () => {
+        const profile = await this.prisma.profile.findUnique({
+          where: { userId },
+          include: {
+            experiences: true,
+            educations: true,
+            skills: true,
+            certifications: true,
+            achievements: true,
+          },
+        });
+        if (!profile) {
+          throw new NotFoundException('Profile not found');
+        }
+        return profile;
       },
-    });
-    if (!profile) {
-      throw new NotFoundException('Profile not found');
-    }
-    return profile;
+    );
+    return value;
+  }
+
+  private async invalidateProfileCache(userId: string) {
+    await Promise.all([
+      this.cache.del(`profile:me:${userId}`),
+      this.cache.del(`dash:summary:${userId}`),
+    ]);
   }
 
   async updateMyProfile(userId: string, data: Record<string, unknown>) {
-    return this.prisma.profile.upsert({
+    const updated = await this.prisma.profile.upsert({
       where: { userId },
       update: data,
       create: {
@@ -37,6 +55,8 @@ export class ProfilesService {
         ...data,
       },
     });
+    await this.invalidateProfileCache(userId);
+    return updated;
   }
 
   async updatePrivacy(
@@ -48,10 +68,12 @@ export class ProfilesService {
       allowMessagesFromNonConnections?: boolean;
     },
   ) {
-    return this.prisma.profile.update({
+    const updated = await this.prisma.profile.update({
       where: { userId },
       data,
     });
+    await this.invalidateProfileCache(userId);
+    return updated;
   }
 
   async getPublicProfileByUsername(username: string, viewerUserId?: string) {
@@ -113,7 +135,7 @@ export class ProfilesService {
 
   async addExperience(userId: string, data: Record<string, unknown>) {
     const profile = await this.getMyProfile(userId);
-    return this.prisma.experience.create({
+    const created = await this.prisma.experience.create({
       data: {
         profileId: profile.id,
         title: String(data.title),
@@ -125,11 +147,13 @@ export class ProfilesService {
         description: data.description ? String(data.description) : null,
       },
     });
+    await this.invalidateProfileCache(userId);
+    return created;
   }
 
   async addEducation(userId: string, data: Record<string, unknown>) {
     const profile = await this.getMyProfile(userId);
-    return this.prisma.education.create({
+    const created = await this.prisma.education.create({
       data: {
         profileId: profile.id,
         institution: String(data.institution),
@@ -140,18 +164,22 @@ export class ProfilesService {
         description: data.description ? String(data.description) : null,
       },
     });
+    await this.invalidateProfileCache(userId);
+    return created;
   }
 
   async addSkill(userId: string, data: { name: string; proficiency?: number }) {
     const profile = await this.getMyProfile(userId);
-    return this.prisma.skill.create({
+    const created = await this.prisma.skill.create({
       data: { profileId: profile.id, ...data },
     });
+    await this.invalidateProfileCache(userId);
+    return created;
   }
 
   async addCertification(userId: string, data: Record<string, unknown>) {
     const profile = await this.getMyProfile(userId);
-    return this.prisma.certification.create({
+    const created = await this.prisma.certification.create({
       data: {
         profileId: profile.id,
         name: String(data.name),
@@ -160,11 +188,13 @@ export class ProfilesService {
         credentialUrl: data.credentialUrl ? String(data.credentialUrl) : null,
       },
     });
+    await this.invalidateProfileCache(userId);
+    return created;
   }
 
   async addAchievement(userId: string, data: Record<string, unknown>) {
     const profile = await this.getMyProfile(userId);
-    return this.prisma.achievement.create({
+    const created = await this.prisma.achievement.create({
       data: {
         profileId: profile.id,
         title: String(data.title),
@@ -172,6 +202,8 @@ export class ProfilesService {
         achievedDate: data.achievedDate ? String(data.achievedDate) : null,
       },
     });
+    await this.invalidateProfileCache(userId);
+    return created;
   }
 
   async applyImportedDraft(
@@ -238,13 +270,15 @@ export class ProfilesService {
       const existingSkillNames = new Set(
         profile.skills.map((s) => s.name.toLowerCase()),
       );
+      const skillsToCreate = [];
       for (const skillName of draft.skills || []) {
         if (!existingSkillNames.has(skillName.toLowerCase())) {
           existingSkillNames.add(skillName.toLowerCase());
-          await tx.skill.create({
-            data: { profileId: profile.id, name: skillName },
-          });
+          skillsToCreate.push({ profileId: profile.id, name: skillName });
         }
+      }
+      if (skillsToCreate.length > 0) {
+        await tx.skill.createMany({ data: skillsToCreate });
       }
 
       const existingExpKeys = new Set(
@@ -252,23 +286,25 @@ export class ProfilesService {
           (e) => `${e.organization.toLowerCase()}::${e.title.toLowerCase()}`,
         ),
       );
+      const expsToCreate = [];
       for (const exp of draft.experiences || []) {
         const key = `${exp.organization.toLowerCase()}::${exp.title.toLowerCase()}`;
         if (!existingExpKeys.has(key)) {
           existingExpKeys.add(key);
-          await tx.experience.create({
-            data: {
-              profileId: profile.id,
-              organization: exp.organization,
-              title: exp.title,
-              location: exp.location ?? null,
-              startDate: exp.startDate,
-              endDate: exp.endDate ?? null,
-              isCurrent: Boolean(exp.isCurrent),
-              description: exp.description ?? null,
-            },
+          expsToCreate.push({
+            profileId: profile.id,
+            organization: exp.organization,
+            title: exp.title,
+            location: exp.location ?? null,
+            startDate: exp.startDate,
+            endDate: exp.endDate ?? null,
+            isCurrent: Boolean(exp.isCurrent),
+            description: exp.description ?? null,
           });
         }
+      }
+      if (expsToCreate.length > 0) {
+        await tx.experience.createMany({ data: expsToCreate });
       }
 
       const existingEduKeys = new Set(
@@ -276,43 +312,51 @@ export class ProfilesService {
           (ed) => `${ed.institution.toLowerCase()}::${ed.degree.toLowerCase()}`,
         ),
       );
+      const edusToCreate = [];
       for (const edu of draft.educations || []) {
         const key = `${edu.institution.toLowerCase()}::${edu.degree.toLowerCase()}`;
         if (!existingEduKeys.has(key)) {
           existingEduKeys.add(key);
-          await tx.education.create({
-            data: {
-              profileId: profile.id,
-              institution: edu.institution,
-              degree: edu.degree,
-              fieldOfStudy: edu.fieldOfStudy ?? null,
-              startYear: edu.startYear,
-              endYear: edu.endYear ?? null,
-              description: edu.description ?? null,
-            },
+          edusToCreate.push({
+            profileId: profile.id,
+            institution: edu.institution,
+            degree: edu.degree,
+            fieldOfStudy: edu.fieldOfStudy ?? null,
+            startYear: edu.startYear,
+            endYear: edu.endYear ?? null,
+            description: edu.description ?? null,
           });
         }
+      }
+      if (edusToCreate.length > 0) {
+        await tx.education.createMany({ data: edusToCreate });
       }
 
       const existingCertNames = new Set(
         profile.certifications.map((c) => c.name.toLowerCase()),
       );
+      const certsToCreate = [];
       for (const cert of draft.certifications || []) {
         if (!existingCertNames.has(cert.name.toLowerCase())) {
           existingCertNames.add(cert.name.toLowerCase());
-          await tx.certification.create({
-            data: {
-              profileId: profile.id,
-              name: cert.name,
-              issuer: cert.issuer || 'Verified Credential',
-              issuedDate: cert.issuedDate ?? null,
-              credentialUrl: cert.credentialUrl ?? null,
-            },
+          certsToCreate.push({
+            profileId: profile.id,
+            name: cert.name,
+            issuer: cert.issuer || 'Verified Credential',
+            issuedDate: cert.issuedDate ?? null,
+            credentialUrl: cert.credentialUrl ?? null,
           });
         }
       }
+      if (certsToCreate.length > 0) {
+        await tx.certification.createMany({ data: certsToCreate });
+      }
     });
 
+    await Promise.all([
+      this.invalidateProfileCache(userId),
+      this.cache.invalidateUserAuth(userId),
+    ]);
     return this.getMyProfile(userId);
   }
 }

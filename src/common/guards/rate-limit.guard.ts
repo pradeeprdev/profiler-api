@@ -37,6 +37,13 @@ export class RateLimitGuard implements CanActivate {
     const bucketKey = `${ip}:${routeKey}`;
 
     const now = Date.now();
+    if (this.buckets.size > 5000) {
+      for (const [key, entry] of this.buckets.entries()) {
+        if (entry.resetAt <= now) {
+          this.buckets.delete(key);
+        }
+      }
+    }
     const existing = this.buckets.get(bucketKey);
 
     if (!existing || existing.resetAt <= now) {

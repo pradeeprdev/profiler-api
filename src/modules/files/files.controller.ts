@@ -23,6 +23,7 @@ import {
 import * as crypto from 'node:crypto';
 import { z } from 'zod';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { CacheService } from '../../common/cache/cache.service';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { StorageService } from '../../common/storage/storage.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -57,6 +58,7 @@ export class FilesController {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly auditService: AuditService,
+    private readonly cache: CacheService,
   ) {}
 
   @Post('avatar/presign')
@@ -182,6 +184,10 @@ export class FilesController {
       await this.prisma.fileObject.delete({
         where: { id: current.avatarFile.id },
       });
+      await Promise.all([
+        this.cache.invalidateUserAuth(user.id),
+        this.cache.del(`dash:summary:${user.id}`),
+      ]);
       await this.auditService.record({
         actorId: user.id,
         actorRole: user.role,
@@ -356,6 +362,11 @@ export class FilesController {
         .delete({ where: { id: existingUser.avatarFile.id } })
         .catch(() => undefined);
     }
+
+    await Promise.all([
+      this.cache.invalidateUserAuth(user.id),
+      this.cache.del(`dash:summary:${user.id}`),
+    ]);
 
     await this.auditService.record({
       actorId: user.id,

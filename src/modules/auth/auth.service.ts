@@ -13,6 +13,8 @@ import {
 } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import * as crypto from 'node:crypto';
+import { CacheService } from '../../common/cache/cache.service';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { StorageService } from '../../common/storage/storage.service';
 import { getAppConfig } from '../../config/env.config';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -44,6 +46,8 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly auditService: AuditService,
     private readonly storage: StorageService,
+    private readonly cache: CacheService,
+    private readonly jobs: JobsService,
   ) {}
 
   async registerUser(input: RegisterInput): Promise<AuthResponse> {
@@ -114,12 +118,8 @@ export class AuthService {
       );
     }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
-
-    await this.auditService.record({
+    this.jobs.enqueueLastLogin(user.id);
+    this.jobs.enqueueAudit({
       actorId: user.id,
       actorRole: user.role as unknown as Role,
       action: 'USER_LOGIN',
@@ -143,12 +143,8 @@ export class AuthService {
       throw new ForbiddenException('Administrator role required');
     }
 
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
-
-    await this.auditService.record({
+    this.jobs.enqueueLastLogin(user.id);
+    this.jobs.enqueueAudit({
       actorId: user.id,
       actorRole: user.role as unknown as Role,
       action: 'ADMIN_LOGIN',
@@ -311,6 +307,8 @@ export class AuthService {
       }),
     ]);
 
+    await this.cache.invalidateUserAuth(record.userId);
+
     await this.auditService.record({
       actorId: record.userId,
       actorRole: record.user.role as unknown as Role,
@@ -388,10 +386,30 @@ export class AuthService {
   private async validateCredentials(email: string, password: string) {
     const user = await this.prisma.user.findUnique({
       where: { email: email.toLowerCase() },
-      include: {
-        adminPermissions: true,
-        avatarFile: true,
-        customRole: { include: { permissions: true } },
+      select: {
+        id: true,
+        email: true,
+        username: true,
+        fullName: true,
+        phone: true,
+        designation: true,
+        department: true,
+        joiningDate: true,
+        passwordHash: true,
+        role: true,
+        customRoleId: true,
+        status: true,
+        verificationStatus: true,
+        adminPermissions: { select: { permission: true } },
+        avatarFile: { select: { objectKey: true } },
+        customRole: {
+          select: {
+            id: true,
+            name: true,
+            isAdminConsoleAllowed: true,
+            permissions: { select: { module: true, action: true, scope: true } },
+          },
+        },
       },
     });
 
@@ -447,10 +465,19 @@ export class AuthService {
     const role = user.role as unknown as Role;
 
     const systemRoleDef = !user.customRole
-      ? await this.prisma.roleDefinition.findUnique({
-          where: { key: role },
-          include: { permissions: true },
-        })
+      ? (
+          await this.cache.getOrSet(`role:def:${role}`, 600, () =>
+            this.prisma.roleDefinition.findUnique({
+              where: { key: role },
+              select: {
+                isAdminConsoleAllowed: true,
+                permissions: {
+                  select: { module: true, action: true, scope: true },
+                },
+              },
+            }),
+          )
+        ).value
       : null;
 
     const effectiveRole = user.customRole ?? systemRoleDef;
@@ -498,25 +525,27 @@ export class AuthService {
       appScope,
     };
 
-    const accessToken = await this.jwtService.signAsync(
-      { sub: user.id, role, appScope },
-      {
-        secret: cfg.jwtAccessSecret,
-        expiresIn: cfg.jwtAccessExpiresIn as never,
-      },
-    );
-
     const rawRefreshToken = crypto.randomBytes(48).toString('hex');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        tokenHash: this.hashToken(rawRefreshToken),
-        appScope,
-        expiresAt,
-      },
-    });
+    const [accessToken] = await Promise.all([
+      this.jwtService.signAsync(
+        { sub: user.id, role, appScope },
+        {
+          secret: cfg.jwtAccessSecret,
+          expiresIn: cfg.jwtAccessExpiresIn as never,
+        },
+      ),
+      this.prisma.refreshToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: this.hashToken(rawRefreshToken),
+          appScope,
+          expiresAt,
+        },
+      }),
+      this.cache.set(`auth:user:${user.id}`, authUser, 120),
+    ]);
 
     return {
       user: authUser,

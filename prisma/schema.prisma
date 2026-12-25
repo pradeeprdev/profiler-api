@@ -146,6 +146,82 @@ enum NotificationType {
   MESSAGE_RECEIVED
   ACCOUNT_SECURITY
   MODERATION_NOTICE
+  TASK_DUE
+  TASK_OVERDUE
+  GOAL_DEADLINE
+  DAILY_PLANNING
+  WEEKLY_REVIEW
+  MILESTONE_DUE
+}
+
+enum ProductivityDomainStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum ProductivityProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum GoalHorizon {
+  YEARLY
+  QUARTERLY
+  MONTHLY
+  WEEKLY
+}
+
+enum GoalStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  AT_RISK
+  COMPLETED
+  PAUSED
+  CANCELLED
+}
+
+enum TaskPriority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  BLOCKED
+  COMPLETED
+  CANCELLED
+}
+
+enum MeasurementType {
+  BINARY
+  COUNT
+  CURRENCY
+  PERCENTAGE
+  HOURS
+  DISTANCE
+  CUSTOM
+}
+
+enum RecurrenceFrequency {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+  CUSTOM
+}
+
+enum ReviewPeriodType {
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
 }
 
 model RoleDefinition {
@@ -243,6 +319,18 @@ model User {
   createdTemplates    PortfolioTemplate[]       @relation("TemplateCreator")
   favoriteTemplates   UserFavoriteTemplate[]
   portfolios          Portfolio[]
+  productivityDomains ProductivityDomain[]
+  productivityProjects ProductivityProject[]
+  productivityGoals   ProductivityGoal[]
+  goalMilestones      GoalMilestone[]
+  productivityTasks   ProductivityTask[]
+  taskSubtasks        TaskSubtask[]
+  taskCompletionLogs  TaskCompletionLog[]
+  habits              Habit[]
+  habitLogs           HabitLog[]
+  targetMetrics       TargetMetric[]
+  metricEntries       MetricEntry[]
+  productivityReviews ProductivityReview[]
 
   @@index([role, status])
   @@index([department])
@@ -311,6 +399,8 @@ model RefreshToken {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, appScope])
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
 }
 
 model Profile {
@@ -444,6 +534,7 @@ model Resume {
   exports  ResumeExport[]
 
   @@index([userId])
+  @@index([userId, updatedAt])
   @@index([templateId])
 }
 
@@ -643,6 +734,7 @@ model AuditLog {
   actor User @relation("AuditActor", fields: [actorId], references: [id], onDelete: Cascade)
 
   @@index([actorId, createdAt])
+  @@index([targetId, createdAt])
   @@index([action, createdAt])
   @@index([createdAt])
 }
@@ -892,4 +984,317 @@ model PortfolioPublication {
   portfolio Portfolio @relation(fields: [portfolioId], references: [id], onDelete: Cascade)
 
   @@index([portfolioId, sortOrder])
+}
+
+// ============================================================================
+// PERSONAL OPERATING SYSTEM (PRODUCTIVITY, GOALS, TASKS, METRICS, REVIEWS)
+// ============================================================================
+
+model ProductivityDomain {
+  id              String                   @id @default(uuid())
+  userId          String
+  name            String
+  slug            String
+  icon            String                   @default("compass")
+  color           String                   @default("#4f46e5")
+  description     String?
+  annualObjective String?
+  status          ProductivityDomainStatus @default(ACTIVE)
+  isDefault       Boolean                  @default(false)
+  sortOrder       Int                      @default(0)
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
+  user     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects ProductivityProject[]
+  goals    ProductivityGoal[]
+  tasks    ProductivityTask[]
+  habits   Habit[]
+  metrics  TargetMetric[]
+
+  @@unique([userId, slug])
+  @@index([userId, status, sortOrder])
+}
+
+model ProductivityProject {
+  id             String                    @id @default(uuid())
+  userId         String
+  domainId       String
+  name           String
+  description    String?
+  status         ProductivityProjectStatus @default(ACTIVE)
+  priority       TaskPriority              @default(MEDIUM)
+  startDate      DateTime?
+  deadline       DateTime?
+  notes          String?
+  manualProgress Int?
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  user    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain  ProductivityDomain @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  goals   ProductivityGoal[]
+  tasks   ProductivityTask[]
+  metrics TargetMetric[]
+
+  @@index([userId, domainId, status])
+  @@index([userId, deadline])
+}
+
+model ProductivityGoal {
+  id                     String          @id @default(uuid())
+  userId                 String
+  domainId               String
+  projectId              String?
+  parentGoalId           String?
+  horizon                GoalHorizon     @default(MONTHLY)
+  title                  String
+  description            String?
+  startDate              DateTime?
+  deadline               DateTime?
+  priority               TaskPriority    @default(MEDIUM)
+  status                 GoalStatus      @default(NOT_STARTED)
+  measurementType        MeasurementType @default(BINARY)
+  targetValue            Float?
+  currentValue           Float           @default(0)
+  unit                   String?
+  autoProgress           Int             @default(0)
+  manualProgressOverride Int?
+  notes                  String?
+  attachmentsJson        Json            @default("[]")
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain     ProductivityDomain   @relation(fields: [domainId], references: [id], onDelete: Cascade)
+  project    ProductivityProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  parentGoal ProductivityGoal?    @relation("GoalHierarchy", fields: [parentGoalId], references: [id], onDelete: SetNull)
+  childGoals ProductivityGoal[]   @relation("GoalHierarchy")
+  milestones GoalMilestone[]
+  tasks      ProductivityTask[]
+  metrics    TargetMetric[]
+
+  @@index([userId, domainId, horizon])
+  @@index([userId, parentGoalId])
+  @@index([userId, deadline])
+}
+
+model GoalMilestone {
+  id          String    @id @default(uuid())
+  userId      String
+  goalId      String
+  title       String
+  dueDate     DateTime?
+  isCompleted Boolean   @default(false)
+  completedAt DateTime?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal ProductivityGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([userId, goalId, sortOrder])
+}
+
+model ProductivityTask {
+  id                  String              @id @default(uuid())
+  userId              String
+  domainId            String?
+  projectId           String?
+  goalId              String?
+  title               String
+  description         String?
+  dueDate             DateTime?
+  startDate           DateTime?
+  startTime           String?
+  endTime             String?
+  estimatedMinutes    Int?
+  actualMinutes       Int?
+  priority            TaskPriority        @default(MEDIUM)
+  status              TaskStatus          @default(TODO)
+  tags                String[]            @default([])
+  notes               String?
+  attachmentsJson     Json                @default("[]")
+  recurrenceFrequency RecurrenceFrequency @default(NONE)
+  recurrenceInterval  Int                 @default(1)
+  recurrenceWeekdays  Int[]               @default([])
+  recurrenceUntil     DateTime?
+  reminderAt          DateTime?
+  progress            Int                 @default(0)
+  measurementType     MeasurementType     @default(BINARY)
+  targetValue         Float?
+  achievedValue       Float?
+  unit                String?
+  sortOrder           Int                 @default(0)
+  completedAt         DateTime?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain         ProductivityDomain?   @relation(fields: [domainId], references: [id], onDelete: SetNull)
+  project        ProductivityProject?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  goal           ProductivityGoal?     @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  subtasks       TaskSubtask[]
+  dependencies   TaskDependency[]      @relation("TaskDependsOn")
+  dependents     TaskDependency[]      @relation("TaskBlocks")
+  completionLogs TaskCompletionLog[]
+
+  @@index([userId, status, dueDate])
+  @@index([userId, domainId, dueDate])
+  @@index([userId, projectId])
+  @@index([userId, goalId])
+}
+
+model TaskSubtask {
+  id              String   @id @default(uuid())
+  userId          String
+  taskId          String
+  parentSubtaskId String?
+  title           String
+  isCompleted     Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task          ProductivityTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  parentSubtask TaskSubtask?     @relation("SubtaskTree", fields: [parentSubtaskId], references: [id], onDelete: Cascade)
+  childSubtasks TaskSubtask[]    @relation("SubtaskTree")
+
+  @@index([userId, taskId, sortOrder])
+}
+
+model TaskDependency {
+  id              String   @id @default(uuid())
+  userId          String
+  taskId          String
+  dependsOnTaskId String
+  createdAt       DateTime @default(now())
+
+  task      ProductivityTask @relation("TaskDependsOn", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOn ProductivityTask @relation("TaskBlocks", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnTaskId])
+  @@index([userId, taskId])
+}
+
+model TaskCompletionLog {
+  id               String   @id @default(uuid())
+  userId           String
+  taskId           String
+  completedForDate String
+  actualMinutes    Int?
+  valueRecorded    Float?
+  notes            String?
+  createdAt        DateTime @default(now())
+
+  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task ProductivityTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, completedForDate])
+  @@index([taskId, completedForDate])
+}
+
+model Habit {
+  id              String   @id @default(uuid())
+  userId          String
+  domainId        String?
+  title           String
+  description     String?
+  targetFrequency String   @default("DAILY")
+  targetPerPeriod Int      @default(1)
+  unit            String?
+  color           String   @default("#10b981")
+  isArchived      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user   User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain ProductivityDomain? @relation(fields: [domainId], references: [id], onDelete: SetNull)
+  logs   HabitLog[]
+
+  @@index([userId, isArchived])
+}
+
+model HabitLog {
+  id        String   @id @default(uuid())
+  userId    String
+  habitId   String
+  logDate   String
+  completed Boolean  @default(true)
+  value     Float    @default(1)
+  notes     String?
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, logDate])
+  @@index([userId, logDate])
+}
+
+model TargetMetric {
+  id              String          @id @default(uuid())
+  userId          String
+  domainId        String?
+  projectId       String?
+  goalId          String?
+  name            String
+  measurementType MeasurementType @default(COUNT)
+  unit            String?
+  targetValue     Float
+  currentValue    Float           @default(0)
+  periodLabel     String          @default("Weekly")
+  startDate       DateTime?
+  deadline        DateTime?
+  isFinancial     Boolean         @default(false)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  user    User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  domain  ProductivityDomain?  @relation(fields: [domainId], references: [id], onDelete: SetNull)
+  project ProductivityProject? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  goal    ProductivityGoal?    @relation(fields: [goalId], references: [id], onDelete: SetNull)
+  entries MetricEntry[]
+
+  @@index([userId, domainId])
+  @@index([userId, deadline])
+}
+
+model MetricEntry {
+  id         String   @id @default(uuid())
+  userId     String
+  metricId   String
+  value      Float
+  recordedAt DateTime @default(now())
+  note       String?
+  createdAt  DateTime @default(now())
+
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  metric TargetMetric @relation(fields: [metricId], references: [id], onDelete: Cascade)
+
+  @@index([userId, metricId, recordedAt])
+}
+
+model ProductivityReview {
+  id                 String           @id @default(uuid())
+  userId             String
+  periodType         ReviewPeriodType
+  periodKey          String
+  startDate          DateTime
+  endDate            DateTime
+  summaryJson        Json             @default("{}")
+  wentWell           String?
+  wentWrong          String?
+  lessonsLearned     String?
+  improvementsNext   String?
+  biggestAchievement String?
+  notes              String?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, periodType, periodKey])
+  @@index([userId, periodType, startDate])
 }

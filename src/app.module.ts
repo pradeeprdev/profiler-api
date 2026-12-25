@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { CacheModule } from './common/cache/cache.module';
 import { AppScopeGuard } from './common/guards/app-scope.guard';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { RateLimitGuard } from './common/guards/rate-limit.guard';
 import { RolesGuard } from './common/guards/roles.guard';
+import { JobsModule } from './common/jobs/jobs.module';
 import { StorageModule } from './common/storage/storage.module';
 import { HealthController } from './health.controller';
 import { AdminAnalyticsModule } from './modules/admin-analytics/admin-analytics.module';
@@ -22,6 +24,7 @@ import { FilesModule } from './modules/files/files.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PortfoliosModule } from './modules/portfolios/portfolios.module';
+import { ProductivityModule } from './modules/productivity/productivity.module';
 import { ProfilesModule } from './modules/profiles/profiles.module';
 import { ResumesModule } from './modules/resumes/resumes.module';
 import { SocialModule } from './modules/social/social.module';
@@ -31,6 +34,8 @@ import { PrismaModule } from './prisma/prisma.module';
 @Module({
   imports: [
     PrismaModule,
+    CacheModule,
+    JobsModule,
     StorageModule,
     AuditModule,
     AuthModule,
@@ -43,6 +48,7 @@ import { PrismaModule } from './prisma/prisma.module';
     MessagingModule,
     NotificationsModule,
     PortfoliosModule,
+    ProductivityModule,
     // Admin Application modules
     AdminDashboardModule,
     AdminUsersModule,

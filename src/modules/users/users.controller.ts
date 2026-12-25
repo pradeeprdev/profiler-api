@@ -10,6 +10,8 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { CacheService } from '../../common/cache/cache.service';
+import { JobsService } from '../../common/jobs/jobs.service';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { StorageService } from '../../common/storage/storage.service';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -27,7 +29,97 @@ export class UsersController {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly auditService: AuditService,
+    private readonly cache: CacheService,
+    private readonly jobs: JobsService,
   ) {}
+
+  @Get('me/dashboard-summary')
+  async getDashboardSummary(@CurrentUser() user: AuthenticatedUser) {
+    const { value } = await this.cache.getOrSet(
+      `dash:summary:${user.id}`,
+      45,
+      async () => {
+        const [profile, portfolios, resumes, activity] = await Promise.all([
+          this.prisma.profile.findUnique({
+            where: { userId: user.id },
+            select: {
+              headline: true,
+              bio: true,
+              location: true,
+              website: true,
+              visibility: true,
+              _count: {
+                select: {
+                  experiences: true,
+                  educations: true,
+                  skills: true,
+                },
+              },
+            },
+          }),
+          this.prisma.portfolio.findMany({
+            where: { userId: user.id },
+            select: {
+              id: true,
+              title: true,
+              slug: true,
+              status: true,
+              updatedAt: true,
+              template: { select: { name: true, slug: true } },
+            },
+            orderBy: { updatedAt: 'desc' },
+            take: 12,
+          }),
+          this.prisma.resume.findMany({
+            where: { userId: user.id },
+            select: {
+              id: true,
+              title: true,
+              exportCount: true,
+              updatedAt: true,
+              template: { select: { name: true, slug: true } },
+            },
+            orderBy: { updatedAt: 'desc' },
+            take: 12,
+          }),
+          this.prisma.auditLog.findMany({
+            where: {
+              OR: [{ actorId: user.id }, { targetId: user.id }],
+            },
+            select: {
+              id: true,
+              action: true,
+              targetType: true,
+              targetId: true,
+              createdAt: true,
+            },
+            take: 6,
+            orderBy: { createdAt: 'desc' },
+          }),
+        ]);
+
+        return {
+          profile: profile
+            ? {
+                headline: profile.headline,
+                bio: profile.bio,
+                location: profile.location,
+                website: profile.website,
+                visibility: profile.visibility,
+                experiencesCount: profile._count.experiences,
+                educationsCount: profile._count.educations,
+                skillsCount: profile._count.skills,
+              }
+            : null,
+          portfolios,
+          resumes,
+          activity,
+        };
+      },
+    );
+
+    return value;
+  }
 
   @Get('me')
   async getMe(@CurrentUser() user: AuthenticatedUser) {
@@ -132,7 +224,12 @@ export class UsersController {
       return u;
     });
 
-    await this.auditService.record({
+    await Promise.all([
+      this.cache.invalidateUserAuth(user.id),
+      this.cache.del(`dash:summary:${user.id}`),
+    ]);
+
+    this.jobs.enqueueAudit({
       actorId: user.id,
       actorRole: user.role,
       action: 'PROFILE_UPDATED',
@@ -177,7 +274,9 @@ export class UsersController {
       }),
     ]);
 
-    await this.auditService.record({
+    await this.cache.invalidateUserAuth(user.id);
+
+    this.jobs.enqueueAudit({
       actorId: user.id,
       actorRole: user.role,
       action: 'PASSWORD_CHANGED',
