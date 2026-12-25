@@ -36,11 +36,24 @@ jobs:
       - name: Verify production build
         run: npm run build
 
+      - name: Upload compiled dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: profiler-api-dist
+          path: dist
+          retention-days: 1
+
   deploy:
     name: Deploy to Oracle Cloud VM
     needs: verify
     runs-on: ubuntu-latest
     steps:
+      - name: Download compiled dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: profiler-api-dist
+          path: ./dist-artifact
+
       - name: Configure SSH key
         env:
           SSH_PRIVATE_KEY: ${{ secrets.SERVER_SSH_KEY }}
@@ -52,11 +65,13 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$SERVER_HOST" >> ~/.ssh/known_hosts
 
-      - name: Pull, build, migrate & restart PM2
+      - name: Upload prebuilt dist & reload PM2 cleanly
         env:
           SERVER_HOST: ${{ secrets.SERVER_HOST }}
           SERVER_USER: ${{ secrets.SERVER_USER }}
         run: |
+          tar -czf - -C ./dist-artifact . | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$SERVER_USER@$SERVER_HOST" 'rm -rf "$HOME/profiler-api/dist_next" && mkdir -p "$HOME/profiler-api/dist_next" && tar -xzf - -C "$HOME/profiler-api/dist_next"'
+
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$SERVER_USER@$SERVER_HOST" 'bash -s' << 'ENDSSH'
             set -euo pipefail
 
@@ -66,22 +81,39 @@ jobs:
             export PATH="$HOME/.npm-global/bin:/usr/local/bin:$PATH"
 
             cd "$HOME/profiler-api"
+
+            recover_api() {
+              echo "Deploy interrupted — ensuring profiler-api stays online..."
+              rm -rf dist_next || true
+              pm2 restart profiler-api || pm2 start dist/main.js --name profiler-api || true
+            }
+            trap recover_api ERR
+
+            OLD_LOCK_HASH="$(sha256sum package-lock.json 2>/dev/null | awk '{print $1}' || true)"
             git fetch origin master
             git reset --hard origin/master
+            NEW_LOCK_HASH="$(sha256sum package-lock.json 2>/dev/null | awk '{print $1}' || true)"
 
-            # Stop API briefly during build to keep RAM usage low on 1 GB VM
-            pm2 stop profiler-api || true
+            export NODE_OPTIONS="--max-old-space-size=768"
+            if [ "$OLD_LOCK_HASH" != "$NEW_LOCK_HASH" ] || [ ! -d node_modules ]; then
+              # Production dependencies only — skips TypeScript/Jest/ESLint on 1 GB VM
+              npm ci --omit=dev
+            fi
 
-            export NODE_OPTIONS="--max-old-space-size=512"
-            npm ci --include=dev
-            npm run build
+            npx prisma generate
             npx prisma migrate deploy
+
+            # Atomic dist swap without stopping PM2 during install/migrate
+            rm -rf dist_prev || true
+            [ -d dist ] && mv dist dist_prev || true
+            mv dist_next dist
 
             pm2 restart profiler-api || pm2 start dist/main.js --name profiler-api
             pm2 save
+            rm -rf dist_prev || true
 
             # Verify API health
-            for i in 1 2 3 4 5; do
+            for i in 1 2 3 4 5 6; do
               if curl -fsS http://127.0.0.1:4000/api/v1/health; then
                 echo ""
                 exit 0
